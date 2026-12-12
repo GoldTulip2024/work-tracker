@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Work Tracker</title>
+<meta name="claude:search" content="A personal work-hours tracker. Click or drag on a Sunday-to-Saturday weekly grid to log chunks of time by category, then open a dashboard with day, week, month and year views, charts of productive hours and days, a weekly rhythm heatmap, goal progress and improvement insights. Pastel pink, yellow, green, blue and purple. Similar to a timesheet or time-blocking log.">
+<style>
+:root{
+  color-scheme: light;
+  --page:#f6f6f4; --surface:#ffffff; --surface-2:#f1f1ef; --ink:#191919; --ink-2:#666666;
+  --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,.10); --hover:rgba(11,11,11,.05);
+  --accent:#8f74dc; --good:#006c10; --bad:#dc3c3d; --warn:#9a6500;
+  /* pastel category palette: pink, yellow, green, blue, purple (+ peach, aqua, rose for extra categories) */
+  --c1:#f6b3cb; --c2:#f7dc6f; --c3:#a8dba8; --c4:#9cc9f0; --c5:#c5b0f0; --c6:#f8c49c; --c7:#9fded6; --c8:#e8a0b4;
+  --seq0:#eeeeec; --seq1:#ece4fb; --seq2:#dacdf7; --seq3:#c5b0f0; --seq4:#a98ee6; --seq5:#8a6dd6;
+  --today-col:rgba(143,116,220,.07); --now:#ec4647;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --page:#0b0b0b; --surface:#191919; --surface-2:#232323; --ink:#efefef; --ink-2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --border:rgba(255,255,255,.10); --hover:rgba(255,255,255,.06);
+    --accent:#a98ee6; --good:#53c556; --bad:#eb6263; --warn:#fbb315;
+    --seq0:#242424; --seq1:#2d2640; --seq2:#463a6b; --seq3:#6a58a0; --seq4:#9b86d8; --seq5:#c5b0f0;
+    --today-col:rgba(169,142,230,.09); --now:#eb6263;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1280px;margin:0 auto;padding:16px 20px 40px}
+header.top{display:flex;align-items:center;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+header.top h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em}
+.tabs{display:flex;gap:2px;background:var(--surface-2);padding:3px;border-radius:10px}
+.tabs button{border:0;background:transparent;padding:6px 14px;border-radius:8px;color:var(--ink-2);font-weight:550}
+.tabs button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.spacer{flex:1}
+.btn{border:1px solid var(--border);background:var(--surface);padding:6px 12px;border-radius:8px;font-weight:500}
+.btn:hover{background:var(--hover)}
+.btn.icon{padding:6px 10px;min-width:34px}
+.btn.primary{background:var(--accent);color:#fff;border-color:transparent}
+.btn.danger{color:var(--bad)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px}
+.muted{color:var(--ink-2)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hidden{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- Log view ---------- */
+.weekbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.weekbar .label{font-size:16px;font-weight:600;min-width:210px}
+.progress{height:8px;background:var(--surface-2);border-radius:4px;overflow:hidden;width:180px}
+.progress > i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 12px 5px 9px;font-weight:500}
+.chip .sw{width:12px;height:12px;border-radius:4px;flex:none}
+.chip.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.chip.off{opacity:.45}
+.chip.off .sw{background:transparent!important;border:1.5px solid var(--ink-2)}
+.hint{font-size:12.5px;color:var(--ink-2)}
+.gridwrap{overflow:auto;max-height:calc(100vh - 230px);min-height:360px;border:1px solid var(--border);border-radius:12px;background:var(--surface);margin-top:12px}
+table.wk{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;user-select:none;-webkit-user-select:none}
+table.wk th{position:sticky;top:0;background:var(--surface);z-index:2;padding:8px 4px;border-bottom:1px solid var(--axis);font-weight:500;text-align:center}
+table.wk th.tcol{width:72px}
+table.wk th .dn{font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em}
+table.wk th .dd{font-size:17px;font-weight:600}
+table.wk th .dt{font-size:12px;color:var(--ink-2)}
+table.wk th.today .dd{color:#fff;background:var(--accent);border-radius:999px;display:inline-block;min-width:30px;padding:0 6px}
+table.wk td{height:24px;border-bottom:1px solid var(--grid);border-left:1px solid var(--grid);padding:0;position:relative}
+table.wk tr.hr td{border-top:1px solid var(--axis)}
+table.wk td.tl{border-left:0;font-size:11.5px;color:var(--ink-2);text-align:right;padding-right:8px;vertical-align:top;line-height:1;padding-top:3px}
+table.wk td.cell{cursor:pointer;touch-action:none}
+table.wk td.cell:hover{box-shadow:inset 0 0 0 2px var(--ink-2)}
+table.wk td.todaycol{background-color:var(--today-col)}
+table.wk td.now::before{content:"";position:absolute;left:0;right:0;top:var(--nowpos,0);height:2px;background:var(--now);z-index:1;pointer-events:none}
+table.wk td .lbl{position:absolute;left:5px;top:3px;font-size:11px;font-weight:600;color:#2b2430;white-space:nowrap;pointer-events:none;z-index:1}
+table.wk td .lbl.dark{color:#0b0b0b;text-shadow:none}
+table.wk tfoot td{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--axis);height:auto;padding:6px 4px;text-align:center;font-weight:600;font-size:13px;z-index:2}
+
+/* ---------- Dashboard ---------- */
+.dashbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.dashbar .label{font-size:16px;font-weight:600;min-width:200px;text-align:center}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0}
+.tile .k{font-size:12.5px;color:var(--ink-2)}
+.tile .v{font-size:26px;font-weight:650;letter-spacing:-.02em;margin:2px 0}
+.tile .s{font-size:12.5px;color:var(--ink-2)}
+.delta.up{color:var(--good)} .delta.down{color:var(--bad)}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dgrid .wide{grid-column:1/-1}
+@media (max-width:900px){.dgrid{grid-template-columns:1fr}}
+.card h3{margin:0;font-size:14.5px;font-weight:600}
+.card .sub{font-size:12.5px;color:var(--ink-2);margin:2px 0 10px}
+.chart{width:100%;position:relative}
+.chart svg{display:block;overflow:visible}
+.chart text{font-size:11px;fill:var(--ink-2)}
+.chart .gl{stroke:var(--grid);stroke-width:1}
+.chart .base{stroke:var(--axis);stroke-width:1}
+.chart .goal{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:4 4;opacity:.6}
+.chart .hit{fill:transparent}
+.chart .hit:hover{fill:var(--hover)}
+.chart .hm:hover{stroke:var(--ink);stroke-width:1.5}
+.insights{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:900px){.insights{grid-template-columns:1fr}}
+.insights h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2)}
+.ins{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--grid)}
+.ins:first-of-type{border-top:0}
+.ins .ic{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff}
+.ins .ic.good{background:#0aac23} .ins .ic.improve{background:#f18a59;color:#0b0b0b} .ins .ic.info{background:var(--accent)}
+.ins b{font-weight:600}
+.catbars .r{display:grid;grid-template-columns:110px 1fr 90px;gap:10px;align-items:center;padding:5px 0}
+.catbars .bar{height:12px;background:var(--surface-2);border-radius:4px;overflow:hidden}
+.catbars .bar i{display:block;height:100%;border-radius:0 4px 4px 0}
+.catbars .nm{display:flex;gap:7px;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.catbars .nm .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.records{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.records div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.records .k{font-size:12px;color:var(--ink-2)} .records .v{font-size:18px;font-weight:650} .records .s{font-size:12px;color:var(--ink-2)}
+.empty{padding:40px 10px;text-align:center;color:var(--ink-2)}
+
+/* ---------- tooltip & modal ---------- */
+#tip{position:fixed;pointer-events:none;z-index:50;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12.5px;box-shadow:0 6px 20px rgba(0,0,0,.15);max-width:260px;opacity:0;transition:opacity .08s}
+#tip .t{font-weight:600;margin-bottom:4px}
+#tip .l{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#tip .l span{display:inline-flex;gap:6px;align-items:center}
+#tip i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:grid;place-items:center;z-index:40;padding:20px}
+.modal{background:var(--surface);border-radius:14px;padding:20px;width:min(560px,100%);max-height:90vh;overflow:auto;border:1px solid var(--border)}
+.modal h2{margin:0 0 14px;font-size:17px}
+.modal section{padding:12px 0;border-top:1px solid var(--grid)}
+.modal section:first-of-type{border-top:0;padding-top:0}
+.modal h5{margin:0 0 8px;font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2)}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.stepper button{border:0;background:var(--surface-2);width:32px;height:32px;font-size:16px}
+.stepper span{min-width:64px;text-align:center;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:6px 12px;border-left:1px solid var(--border)}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--ink);color:var(--surface)}
+.catrow{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.catrow input{flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+.catrow .sw{width:22px;height:22px;border-radius:6px;flex:none}
+#askRoot .modal-bg{z-index:60}
+#askRoot .modal{width:min(420px,100%)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:10px;font-weight:500;z-index:70;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+#toast.on{opacity:1}
+table.wk th.focus{box-shadow:inset 0 -3px 0 var(--accent)}
+#sync.err{color:var(--bad)}
+select{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Work Tracker</h1>
+    <div class="tabs" role="tablist">
+      <button data-tab="log" class="on">Week log</button>
+      <button data-tab="dash">Dashboard</button>
+    </div>
+    <div class="spacer"></div>
+    <span class="hint" id="sync" aria-live="polite"></span>
+    <button class="btn" id="btnSettings">⚙ Settings &amp; data</button>
+  </header>
+
+  <!-- ===== LOG ===== -->
+  <section id="view-log">
+    <div class="weekbar">
+      <button class="btn icon" id="wkPrev" title="Previous week">‹</button>
+      <button class="btn" id="wkToday">This week</button>
+      <button class="btn icon" id="wkNext" title="Next week">›</button>
+      <div class="label" id="wkLabel"></div>
+      <div class="spacer"></div>
+      <div class="row">
+        <span class="muted">Week</span> <b class="num" id="wkTotal"></b>
+        <span class="muted" id="wkGoalTxt"></span>
+        <div class="progress"><i id="wkBar"></i></div>
+      </div>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <div class="chips" id="paintChips"></div>
+      <div class="row">
+        <button class="btn" id="btnCopyWeek" title="Copy last week's entries into this week">Copy last week</button>
+        <button class="btn danger" id="btnClearWeek">Clear week</button>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:8px">Pick a category, then click a slot (or click and drag down/across) to log time. Click a filled slot of the same category to remove it.</div>
+    <div class="gridwrap" id="gridwrap"><table class="wk" id="grid"></table></div>
+  </section>
+
+  <!-- ===== DASHBOARD ===== -->
+  <section id="view-dash" class="hidden">
+    <div class="dashbar">
+      <div class="seg" id="periodSeg">
+        <button data-p="day">Day</button><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button>
+      </div>
+      <button class="btn icon" id="pPrev">‹</button>
+      <div class="label" id="pLabel"></div>
+      <button class="btn icon" id="pNext">›</button>
+      <button class="btn" id="pNow">Current</button>
+      <div class="spacer"></div>
+      <div class="chips" id="filterChips"></div>
+    </div>
+    <div id="dashBody"></div>
+  </section>
+</div>
+<div id="tip"></div>
+<div id="modalRoot"></div>
+<div id="askRoot"></div>
+<div id="toast" role="status"></div>
+
+<script>
+/* =========================================================
+   Storage & state
+   ========================================================= */
+const KEY = 'worktracker.v1';
+const DEFAULT_STATE = {
+  v: 1, res: 30, startHour: 6, endHour: 22, goal: 40,
+  cats: [
+    {id:'c1', name:'Deep work', slot:1},
+    {id:'c2', name:'Meetings',  slot:2},
+    {id:'c3', name:'Admin',     slot:3},
+    {id:'c4', name:'Learning',  slot:4},
+    {id:'c5', name:'Exercise',  slot:5},
+  ],
+  active: 'c1',
+  days: {}            // 'YYYY-MM-DD' -> { slotIndex(0..95, 15-min): catId }
+};
+/* This browser keeps a copy (instant load, works offline). When the page runs
+   online as a Claude artifact, every change also syncs to a private store
+   (one document per month + one for settings), so the iPad and PC share data. */
+const LS = {
+  get(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } },
+  set(v){ try{ localStorage.setItem(KEY, v); }catch(e){} }
+};
+let state = load();
+function load(){
+  try{ const s = JSON.parse(LS.get()); if(s && s.v===1) return Object.assign(structuredClone(DEFAULT_STATE), s); }catch(e){}
+  return structuredClone(DEFAULT_STATE);
+}
+const pickSettings = s => ({res:s.res, startHour:s.startHour, endHour:s.endHour, goal:s.goal, cats:s.cats, active:s.active});
+let DB=null, COL=null, DL=null, syncMode='local', firstConfirmed=false, lastSettings='';
+let remoteMonths = new Set();
+const dirtyMonths = new Set();
+const touchDay = k => dirtyMonths.add(k.slice(0,7));
+function touchAll(){ Object.keys(state.days).forEach(touchDay); remoteMonths.forEach(m=>dirtyMonths.add(m)); }
+function save(){ LS.set(JSON.stringify(state)); scheduleFlush(); }
+
+let flushT, flushing=false;
+function scheduleFlush(){ if(!DB || !firstConfirmed) return; clearTimeout(flushT); flushT=setTimeout(flush,600); }
+async function flush(){
+  if(!DB) return;
+  if(flushing){ scheduleFlush(); return; }
+  flushing=true;
+  const pending = dirtyMonths.size>0;
+  if(pending) setSync('saving');
+  try{
+    for(const m of [...dirtyMonths]){
+      dirtyMonths.delete(m);
+      const days={}; for(const k in state.days) if(k.startsWith(m)) days[k]=state.days[k];
+      const ref = DB.doc(COL+'/m-'+m);
+      try{
+        if(Object.keys(days).length){ await ref.set({days}); remoteMonths.add(m); }
+        else { await ref.delete(); remoteMonths.delete(m); }
+      }catch(e){ dirtyMonths.add(m); throw e; }
+    }
+    const sj = JSON.stringify(pickSettings(state));
+    if(sj!==lastSettings){ await DB.doc(COL+'/settings').set(JSON.parse(sj)); lastSettings=sj; }
+    setSync(dirtyMonths.size ? 'saving' : 'synced');
+  }catch(e){
+    if(e && e.code==='invalid_argument'){ setSync('readonly'); return; }
+    setSync('error');
+    if(e && e.code==='quota_exceeded') toast('Online storage is full. Your latest changes are kept on this device only.');
+    else if(!(e && (e.code==='invalid_argument' || e.code==='revoked'))) setTimeout(scheduleFlush, 5000);
+  }finally{ flushing=false; }
+}
+
+function cleanDay(v){
+  const out={}; if(!v || typeof v!=='object') return out;
+  for(const s in v){ const n=+s; if(Number.isInteger(n) && n>=0 && n<96 && typeof v[s]==='string') out[n]=v[s]; }
+  return out;
+}
+function applySettings(v){
+  if([15,30,60].includes(v.res)) state.res=v.res;
+  if(Number.isInteger(v.startHour) && v.startHour>=0 && v.startHour<24) state.startHour=v.startHour;
+  if(Number.isInteger(v.endHour) && v.endHour>state.startHour && v.endHour<=24) state.endHour=v.endHour;
+  if(typeof v.goal==='number' && v.goal>=1 && v.goal<=100) state.goal=v.goal;
+  if(Array.isArray(v.cats) && v.cats.length){
+    const cats = v.cats.filter(c=>c && typeof c.id==='string' && typeof c.name==='string' && Number.isInteger(c.slot) && c.slot>=1 && c.slot<=8)
+                       .slice(0,8).map(c=>({id:c.id, name:c.name.slice(0,24), slot:c.slot}));
+    if(cats.length){ state.cats=cats; cats.forEach(c=>{ if(!filter.__seen?.has(c.id)) filter.add(c.id); }); }
+  }
+  if(typeof v.active==='string') state.active=v.active;
+}
+function applyRemote(snap, confirmed){
+  const days={}, months=new Set(); let settings=null;
+  for(const d of snap.docs){
+    const v=d.data(); if(!v) continue;
+    if(d.id==='settings') settings=v;
+    else if(/^m-\d{4}-\d\d$/.test(d.id) && v.days && typeof v.days==='object'){
+      months.add(d.id.slice(2));
+      for(const k in v.days) if(/^\d{4}-\d\d-\d\d$/.test(k)){ const day=cleanDay(v.days[k]); if(Object.keys(day).length) days[k]=day; }
+    }
+  }
+  const empty = !settings && !months.size;
+  if(confirmed && !firstConfirmed){
+    firstConfirmed=true;
+    if(empty){ // nothing stored online yet: upload whatever this device has
+      touchAll(); lastSettings=''; setSync('synced'); scheduleFlush(); return;
+    }
+  }
+  if(empty) return;
+  // months this device changed but hasn't saved yet stay as they are here
+  for(const m of dirtyMonths){
+    for(const k in days) if(k.startsWith(m)) delete days[k];
+    for(const k in state.days) if(k.startsWith(m)) days[k]=state.days[k];
+  }
+  remoteMonths=months;
+  state.days=days;
+  if(settings){ applySettings(settings); lastSettings=JSON.stringify(pickSettings(state)); }
+  LS.set(JSON.stringify(state));
+  if(!paint && !document.querySelector('#modalRoot .modal-bg')) rerender();
+  if(confirmed && !flushing) setSync(dirtyMonths.size ? 'saving' : 'synced');
+}
+async function connect(){
+  if(!(window.claude && typeof window.claude.use==='function')){ setSync('local'); return; }
+  setSync('connecting');
+  const slow=setTimeout(()=>{ if(syncMode==='connecting') setSync('slow'); },10000);
+  try{
+    const [db,dl] = await Promise.all([claude.use('db'), claude.use('downloads')]);
+    DL = dl;
+    if(!db){ clearTimeout(slow); setSync('local'); return; }
+    // one shared log, so every account the tracker is shared with (with edit access) sees the same hours
+    DB=db; COL='tracker';
+    DB.collection(COL).onSnapshot(snap=>{
+      if(!snap.metadata.fromCache) clearTimeout(slow);
+      applyRemote(snap, !snap.metadata.fromCache);
+    }, ()=>{ clearTimeout(slow); setSync('error'); });
+  }catch(e){ clearTimeout(slow); setSync('error'); }
+}
+function setSync(m){
+  syncMode=m;
+  const el=document.getElementById('sync'); if(!el) return;
+  const online = !!(window.claude && window.claude.use);
+  el.textContent = {
+    local: online ? 'Saved on this device only' : 'Saved in this browser',
+    connecting:'Connecting…', slow:'Can’t reach sync yet · saved on this device',
+    saving:'Saving…', synced:'Synced ✓', error:'Sync problem · saved on this device',
+    readonly:'Can’t save online: this account needs edit access'
+  }[m];
+  el.classList.toggle('err', m==='error' || m==='readonly');
+}
+
+/* in-page dialogs (pop-up alert/confirm are blocked when hosted) */
+function ask(msg, ok='OK', danger=false){
+  return new Promise(res=>{
+    const root=document.getElementById('askRoot');
+    root.innerHTML=`<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true"><p id="askMsg" style="margin:0 0 16px;font-size:15px"></p>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="askNo">Cancel</button><button class="btn ${danger?'danger':'primary'}" id="askYes"></button></div></div></div>`;
+    document.getElementById('askMsg').textContent=msg;
+    document.getElementById('askYes').textContent=ok;
+    const done=v=>{ root.innerHTML=''; res(v); };
+    document.getElementById('askNo').onclick=()=>done(false);
+    document.getElementById('askYes').onclick=()=>done(true);
+    document.getElementById('askYes').focus();
+  });
+}
+let toastT;
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'),3500);
+}
+
+/* =========================================================
+   Helpers
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DOWL = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const pad = n => String(n).padStart(2,'0');
+const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseKey = k => { const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (d,n) => new Date(d.getFullYear(), d.getMonth(), d.getDate()+n);
+const today = () => { const n=new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const weekStart = d => addDays(d, -d.getDay());
+const fmtDate = (d,o={month:'short',day:'numeric'}) => d.toLocaleDateString(undefined,o);
+const catById = id => state.cats.find(c=>c.id===id);
+const catColor = id => { const c=catById(id); return c ? `var(--c${c.slot})` : 'var(--ink-2)'; };
+const darkLabelSlots = new Set([4]); // yellow needs dark text
+function fmtH(h){
+  const mins = Math.round(h*60); if(!mins) return '0h';
+  const H = Math.floor(mins/60), M = mins%60;
+  if(H>=100) return `${Math.round(h)}h`;
+  return H ? (M ? `${H}h ${M}m` : `${H}h`) : `${M}m`;
+}
+function hourLabel(h, short){
+  const d = new Date(2000,0,1,h%24);
+  let s = d.toLocaleTimeString(undefined,{hour:'numeric'});
+  return short ? s.replace(/\s?(AM|PM|am|pm)/,m=>m.trim().toLowerCase()[0]) : s;
+}
+function slotLabel(s){ return new Date(2000,0,1,Math.floor(s/4),(s%4)*15).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* =========================================================
+   Tabs
+   ========================================================= */
+let tab = 'log';
+function setTab(t, scroll){
+  tab=t;
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+  $('#view-log').classList.toggle('hidden',tab!=='log');
+  $('#view-dash').classList.toggle('hidden',tab!=='dash');
+  tab==='log' ? renderLog(scroll) : renderDash();
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+function rerender(){ tab==='log' ? renderLog(false) : renderDash(); }
+
+/* Links from the planner PDF: #log-2027-01-05, #day-2027-01-05, #week-2027-01-05, #dashboard */
+let focusDay = null;
+function route(){
+  const h = location.hash.slice(1); let m;
+  if((m=h.match(/^log-(\d{4}-\d\d-\d\d)$/))){ const d=parseKey(m[1]); viewWeek=weekStart(d); focusDay=m[1]; setTab('log', true); }
+  else if((m=h.match(/^(day|week)-(\d{4}-\d\d-\d\d)$/))){ anchor=parseKey(m[2]); setPeriod(m[1]); setTab('dash'); }
+  else if(h==='dashboard'){ anchor=today(); setPeriod('week'); setTab('dash'); }
+  else return false;
+  return true;
+}
+addEventListener('hashchange', route);
+
+/* =========================================================
+   WEEK LOG
+   ========================================================= */
+let viewWeek = weekStart(today());
+$('#wkPrev').onclick=()=>{viewWeek=addDays(viewWeek,-7);renderLog();};
+$('#wkNext').onclick=()=>{viewWeek=addDays(viewWeek,7);renderLog();};
+$('#wkToday').onclick=()=>{viewWeek=weekStart(today());renderLog(true);};
+
+function dayHours(key, filter){
+  const d = state.days[key]; if(!d) return 0;
+  let n=0; for(const s in d) if(!filter || filter.has(d[s])) n++;
+  return n/4;
+}
+
+function renderPaintChips(){
+  const el = $('#paintChips'); el.innerHTML='';
+  state.cats.forEach(c=>{
+    const b=document.createElement('button');
+    b.className='chip'+(state.active===c.id?' on':'');
+    b.innerHTML=`<span class="sw" style="background:var(--c${c.slot})"></span>${esc(c.name)}`;
+    b.onclick=()=>{state.active=c.id;LS.set(JSON.stringify(state));renderPaintChips();};
+    el.appendChild(b);
+  });
+  const e=document.createElement('button');
+  e.className='chip'+(state.active==='__erase'?' on':'');
+  e.innerHTML=`<span class="sw" style="border:1.5px dashed var(--ink-2)"></span>Eraser`;
+  e.onclick=()=>{state.active='__erase';LS.set(JSON.stringify(state));renderPaintChips();};
+  el.appendChild(e);
+}
+
+function renderLog(scrollToNow){
+  renderPaintChips();
+  const ws = viewWeek, we = addDays(ws,6), t = today();
+  const sameYear = ws.getFullYear()===we.getFullYear();
+  $('#wkLabel').textContent = `${fmtDate(ws, sameYear?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'})} – ${fmtDate(we,{month:'short',day:'numeric',year:'numeric'})}`;
+
+  const r = state.res/15;
+  const startS = state.startHour*4, endS = state.endHour*4;
+  const days = [...Array(7)].map((_,i)=>addDays(ws,i));
+  const keys = days.map(keyOf);
+  const tKey = keyOf(t);
+  const now = new Date(); const nowSlot = now.getHours()*4 + now.getMinutes()/15;
+
+  let html = '<thead><tr><th class="tcol"></th>';
+  days.forEach((d,i)=>{
+    html += `<th class="${keys[i]===tKey?'today':''} ${keys[i]===focusDay?'focus':''}"><div class="dn">${DOW[i]}</div><div class="dd">${d.getDate()}</div></th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  // pre-compute run labels per column (first cell of a run gets a duration label)
+  const runLabel = keys.map(k=>{
+    const d = state.days[k]||{}; const out={};
+    let s=startS;
+    while(s<endS){
+      const c=d[s];
+      if(!c){s++;continue;}
+      let e=s; while(e<endS && d[e]===c) e++;
+      const cellStart = s - ((s-startS)%r);
+      if(e-s>r) out[cellStart]={c, h:(e-s)/4, s, e};
+      s=e;
+    }
+    return out;
+  });
+
+  for(let s=startS; s<endS; s+=r){
+    const onHour = s%4===0;
+    html += `<tr class="${onHour?'hr':''}"><td class="tl">${onHour?hourLabel(s/4):''}</td>`;
+    keys.forEach((k,i)=>{
+      const lab = runLabel[i][s];
+      const isNow = k===tKey && nowSlot>=s && nowSlot<s+r;
+      const cls = ['cell'];
+      if(k===tKey) cls.push('todaycol');
+      if(isNow) cls.push('now');
+      const style = cellBg(k,s,r) + (isNow?`--nowpos:${((nowSlot-s)/r*100).toFixed(1)}%;`:'');
+      const lbl = lab ? `<span class="lbl${darkLabelSlots.has(catById(lab.c)?.slot)?' dark':''}">${fmtH(lab.h)}</span>` : '';
+      html += `<td class="${cls.join(' ')}" data-k="${k}" data-s="${s}" style="${style}" title="${DOW[i]} ${slotLabel(s)}–${slotLabel(s+r)}">${lbl}</td>`;
+    });
+    html += '</tr>';
+  }
+  html += '</tbody><tfoot><tr><td class="tl" style="text-align:right">Total</td>';
+  keys.forEach(k=>{ const h=dayHours(k); html+=`<td class="num">${h?fmtH(h):'<span class="muted">–</span>'}</td>`; });
+  html += '</tr></tfoot>';
+  $('#grid').innerHTML = html;
+
+  // hidden-hours warning: data logged outside visible range
+  const total = keys.reduce((a,k)=>a+dayHours(k),0);
+  $('#wkTotal').textContent = fmtH(total);
+  $('#wkGoalTxt').textContent = `of ${state.goal}h goal`;
+  $('#wkBar').style.width = Math.min(100, total/state.goal*100)+'%';
+
+  if(scrollToNow!==false){
+    const wrap=$('#gridwrap');
+    const target = (keys.includes(tKey) && nowSlot>=startS && nowSlot<endS) ? nowSlot : startS+8;
+    const row = $('#grid tbody').children[Math.max(0,Math.floor((target-startS)/r)-4)];
+    if(row && scrollToNow) wrap.scrollTop = row.offsetTop - 40;
+  }
+}
+
+function cellBg(k,s,r){
+  const d = state.days[k]; if(!d) return '';
+  const vals=[]; let any=false;
+  for(let i=0;i<r;i++){ const c=d[s+i]; vals.push(c); if(c) any=true; }
+  if(!any) return '';
+  if(vals.every(v=>v===vals[0])) return `background:${catColor(vals[0])};`;
+  const step=100/r; const stops=[];
+  vals.forEach((v,i)=>{ const col=v?catColor(v):'transparent'; stops.push(`${col} ${i*step}%`, `${col} ${(i+1)*step}%`); });
+  return `background:linear-gradient(to bottom, ${stops.join(',')});`;
+}
+
+/* --- click / drag painting --- */
+let paint = null;
+const gridEl = $('#grid');
+gridEl.addEventListener('pointerdown', e=>{
+  const cell = e.target.closest('td.cell'); if(!cell || e.button!==0) return;
+  e.preventDefault();
+  const r = state.res/15, k=cell.dataset.k, s=+cell.dataset.s;
+  const d = state.days[k]||{};
+  let mode;
+  if(state.active==='__erase') mode='erase';
+  else { let full=true; for(let i=0;i<r;i++) if(d[s+i]!==state.active) full=false; mode = full?'erase':'paint'; }
+  paint = {mode, seen:new Set(), k0:k, s0:s};
+  applyCell(cell);
+});
+window.addEventListener('pointermove', e=>{
+  if(!paint) return;
+  const el = document.elementFromPoint(e.clientX,e.clientY);
+  const cell = el && el.closest && el.closest('td.cell');
+  if(!cell) return;
+  // fill the whole rectangle between where the drag started and the pointer,
+  // so fast drags never skip slots and dragging across days fills a block
+  const ka=[paint.k0, cell.dataset.k].sort(), sa=[paint.s0, +cell.dataset.s].sort((a,b)=>a-b);
+  gridEl.querySelectorAll('td.cell').forEach(c=>{
+    const k=c.dataset.k, s=+c.dataset.s;
+    if(k>=ka[0] && k<=ka[1] && s>=sa[0] && s<=sa[1]) applyCell(c);
+  });
+});
+window.addEventListener('pointerup', ()=>{
+  if(!paint) return; paint=null; save(); renderLog(false);
+});
+function applyCell(cell){
+  const id = cell.dataset.k+'|'+cell.dataset.s;
+  if(paint.seen.has(id)) return; paint.seen.add(id);
+  const r = state.res/15, k=cell.dataset.k, s=+cell.dataset.s;
+  const d = state.days[k] || (state.days[k]={});
+  touchDay(k);
+  for(let i=0;i<r;i++){ if(paint.mode==='paint') d[s+i]=state.active; else delete d[s+i]; }
+  if(!Object.keys(d).length) delete state.days[k];
+  cell.setAttribute('style', cellBg(k,s,r));
+  const lbl = cell.querySelector('.lbl'); if(lbl) lbl.remove();
+}
+
+$('#btnCopyWeek').onclick=async()=>{
+  const prev = addDays(viewWeek,-7);
+  let has=false; for(let i=0;i<7;i++) if(state.days[keyOf(addDays(viewWeek,i))]) has=true;
+  let any=false; for(let i=0;i<7;i++) if(state.days[keyOf(addDays(prev,i))]) any=true;
+  if(!any){ toast('Last week has no entries to copy.'); return; }
+  if(has && !await ask('This week already has entries. Copy last week into the empty slots only?', 'Copy')) return;
+  for(let i=0;i<7;i++){
+    const src = state.days[keyOf(addDays(prev,i))]; if(!src) continue;
+    const k = keyOf(addDays(viewWeek,i)); const dst = state.days[k] || (state.days[k]={});
+    touchDay(k);
+    for(const s in src) if(!dst[s]) dst[s]=src[s];
+  }
+  save(); renderLog(false);
+};
+$('#btnClearWeek').onclick=async()=>{
+  if(!await ask('Remove all logged time for this week? This cannot be undone.', 'Clear week', true)) return;
+  for(let i=0;i<7;i++){ const k=keyOf(addDays(viewWeek,i)); touchDay(k); delete state.days[k]; }
+  save(); renderLog(false);
+};
+
+/* =========================================================
+   ANALYTICS
+   ========================================================= */
+let period = 'week', anchor = today();
+let filter = new Set(state.cats.map(c=>c.id));
+function setPeriod(p){ period=p; document.querySelectorAll('#periodSeg button').forEach(x=>x.classList.toggle('on',x.dataset.p===p)); }
+document.querySelectorAll('#periodSeg button').forEach(b=>b.onclick=()=>{ setPeriod(b.dataset.p); renderDash(); });
+$('#pPrev').onclick=()=>{anchor=shiftAnchor(anchor,-1);renderDash();};
+$('#pNext').onclick=()=>{anchor=shiftAnchor(anchor,1);renderDash();};
+$('#pNow').onclick=()=>{anchor=today();renderDash();};
+
+function shiftAnchor(a,dir){
+  if(period==='day') return addDays(a,dir);
+  if(period==='week') return addDays(a,7*dir);
+  if(period==='month') return new Date(a.getFullYear(), a.getMonth()+dir, 1);
+  return new Date(a.getFullYear()+dir, 0, 1);
+}
+function rangeOf(p,a){
+  if(p==='day') return [a,a];
+  if(p==='week'){ const s=weekStart(a); return [s,addDays(s,6)]; }
+  if(p==='month') return [new Date(a.getFullYear(),a.getMonth(),1), new Date(a.getFullYear(),a.getMonth()+1,0)];
+  return [new Date(a.getFullYear(),0,1), new Date(a.getFullYear(),11,31)];
+}
+function prevRange(p,a){ return rangeOf(p, shiftAnchor(a,-1)); }
+
+/* Walk a date range and build every aggregate the dashboard needs */
+function collect(start, end, flt){
+  const t = today();
+  const R = { days:[], total:0, perCat:{}, hour:[...Array(24)].map(()=>({})), hourDays:Array(24).fill(0),
+    dow:[...Array(7)].map(()=>({})), dowTotal:Array(7).fill(0), dowCount:Array(7).fill(0),
+    heat:[...Array(7)].map(()=>Array(24).fill(0)), sessions:0, sessionHrs:0, longest:0, longestDay:null,
+    activeDays:0, elapsed:0, outside:0, start, end };
+  for(let d=new Date(start); d<=end; d=addDays(d,1)){
+    const key=keyOf(d), dow=d.getDay(), slots=state.days[key]||{};
+    const past = d<=t;
+    if(past){ R.elapsed++; R.dowCount[dow]++; }
+    const day={key, date:new Date(d), dow, total:0, perCat:{}, past};
+    const hrs=new Set(); let run=0;
+    const endRun=()=>{ if(!run) return; const h=run/4; R.sessions++; R.sessionHrs+=h; if(h>R.longest){R.longest=h;R.longestDay=new Date(d);} run=0; };
+    for(let s=0;s<96;s++){
+      const c=slots[s];
+      if(c && flt.has(c)){
+        const h=s>>2;
+        day.total+=.25; day.perCat[c]=(day.perCat[c]||0)+.25;
+        R.hour[h][c]=(R.hour[h][c]||0)+.25; R.heat[dow][h]+=.25; hrs.add(h);
+        R.dow[dow][c]=(R.dow[dow][c]||0)+.25; R.perCat[c]=(R.perCat[c]||0)+.25;
+        if(h<6 || h>=21) R.outside+=.25;
+        run++;
+      } else endRun();
+    }
+    endRun();
+    hrs.forEach(h=>R.hourDays[h]++);
+    R.total+=day.total; R.dowTotal[dow]+=day.total;
+    if(day.total>0) R.activeDays++;
+    R.days.push(day);
+  }
+  return R;
+}
+const sum = o => Object.values(o).reduce((a,b)=>a+b,0);
+
+function targetFor(p, R){
+  const g = state.goal;
+  if(p==='day'){ const dw=R.start.getDay(); return (dw===0||dw===6)?0:g/5; }
+  // pro-rate by weekdays in range
+  let wd=0, wdElapsed=0; const t=today();
+  for(const d of R.days){ if(d.dow!==0 && d.dow!==6){ wd++; if(d.past) wdElapsed++; } }
+  return {full:g/5*wd, toDate:g/5*wdElapsed};
+}
+
+function renderFilterChips(){
+  const el=$('#filterChips'); el.innerHTML='';
+  // keep filter in sync with category list
+  state.cats.forEach(c=>{ if(!filter.has(c.id) && !filter.__seen?.has(c.id)) filter.add(c.id); });
+  filter.__seen = new Set(state.cats.map(c=>c.id));
+  state.cats.forEach(c=>{
+    const b=document.createElement('button');
+    b.className='chip'+(filter.has(c.id)?'':' off');
+    b.innerHTML=`<span class="sw" style="background:var(--c${c.slot})"></span>${esc(c.name)}`;
+    b.title='Include / exclude from stats';
+    b.onclick=()=>{ if(filter.has(c.id)){ if(filter.size>1) filter.delete(c.id); } else filter.add(c.id); renderDash(); };
+    el.appendChild(b);
+  });
+}
+
+function periodLabel(){
+  const [s,e]=rangeOf(period,anchor);
+  if(period==='day') return fmtDate(s,{weekday:'long',month:'short',day:'numeric',year:'numeric'});
+  if(period==='week') return `${fmtDate(s)} – ${fmtDate(e,{month:'short',day:'numeric',year:'numeric'})}`;
+  if(period==='month') return fmtDate(s,{month:'long',year:'numeric'});
+  return String(s.getFullYear());
+}
+
+function renderDash(){
+  renderFilterChips();
+  $('#pLabel').textContent = periodLabel();
+  const [s,e] = rangeOf(period,anchor);
+  const P = collect(s,e,filter);
+  // distribution window: a single day or week is too small to show patterns, so use the trailing 4 weeks
+  const W = period==='day' ? collect(addDays(s,-27), s, filter) : period==='week' ? collect(addDays(s,-21), e, filter) : P;
+  const winTxt = period==='day' ? 'last 4 weeks to this day' : period==='week' ? 'last 4 weeks to this week' : 'this '+period;
+
+  // compare to previous period, like-for-like (same number of elapsed days)
+  const [ps] = prevRange(period,anchor);
+  const pe = addDays(ps, Math.max(0,P.elapsed-1));
+  const PP = P.elapsed ? collect(ps, period==='day'?ps:pe, filter) : null;
+  const body = $('#dashBody');
+
+  const anyData = Object.keys(state.days).length>0;
+  if(!anyData){
+    body.innerHTML = `<div class="card empty"><p style="font-size:16px;color:var(--ink)">No time logged yet.</p>
+      <p>Log some time on the <b>Week log</b> tab, or load demo data to explore the dashboard.</p>
+      <button class="btn primary" id="demoBtn">Load demo data</button></div>`;
+    $('#demoBtn').onclick=()=>{ loadDemo(); renderDash(); };
+    return;
+  }
+
+  const tgt = targetFor(period,P);
+  const tgtToDate = period==='day' ? tgt : tgt.toDate;
+  const tgtFull = period==='day' ? tgt : tgt.full;
+  const avgSess = P.sessions ? P.sessionHrs/P.sessions : 0;
+  const delta = PP ? (PP.total ? (P.total-PP.total)/PP.total : (P.total?1:0)) : null;
+  const prevName = {day:'yesterday-equivalent',week:'last week',month:'last month',year:'last year'}[period];
+  const deltaHtml = delta===null ? '' : PP.total===0 ? (P.total===0 ? 'no change' : `nothing logged ${period==='day'?'the previous day':prevName}`) : (
+    `<span class="delta ${delta>=0?'up':'down'}">${delta>=0?'▲':'▼'} ${Math.abs(delta*100).toFixed(0)}%</span> vs ${period==='day'?'previous day':prevName}${P.elapsed<P.days.length?' (to date)':''}`);
+
+  const tiles = [
+    {k:'Total logged', v:fmtH(P.total), s:deltaHtml},
+    {k: period==='day'?'Target for the day':'Goal progress',
+     v: tgtFull? `${Math.round(P.total/tgtFull*100)}%` : '–',
+     s: tgtFull ? `${fmtH(P.total)} of ${fmtH(tgtFull)}${period!=='day' && P.elapsed<P.days.length ? ` · pace target ${fmtH(tgtToDate)}`:''}` : 'weekend – no target'},
+    period==='day'
+      ? {k:'Work window', v: P.days[0].total? firstLast(P.days[0]) : '–', s:'first to last logged slot'}
+      : {k:'Avg per active day', v:P.activeDays?fmtH(P.total/P.activeDays):'–', s:`${P.activeDays} active of ${P.elapsed} day${P.elapsed===1?'':'s'}`},
+    {k:'Focus sessions', v:String(P.sessions), s:P.sessions?`avg ${fmtH(avgSess)} each`:'continuous blocks of work'},
+    {k:'Longest session', v:P.longest?fmtH(P.longest):'–', s:P.longestDay?fmtDate(P.longestDay,{weekday:'short',month:'short',day:'numeric'}):''},
+  ];
+
+  body.innerHTML = `
+    <div class="tiles">${tiles.map(t=>`<div class="card tile"><div class="k">${t.k}</div><div class="v num">${t.v}</div><div class="s">${t.s||'&nbsp;'}</div></div>`).join('')}</div>
+    <div class="dgrid">
+      <div class="card wide">
+        <div class="row" style="justify-content:space-between"><h3 id="trendTitle"></h3></div>
+        <div class="sub" id="trendSub"></div>
+        <div class="chart" id="chTrend"></div>
+        <div class="legend" id="lgTrend"></div>
+      </div>
+      <div class="card wide">
+        <h3>Insights &amp; areas to improve</h3>
+        <div class="sub">Patterns are based on the ${winTxt}${period==='day'||period==='week'?' (one '+period+' alone is too short to show patterns)':''}; goal and trend use this ${period}.</div>
+        <div class="insights" id="insights"></div>
+      </div>
+      <div class="card">
+        <h3>Most productive times of day</h3>
+        <div class="sub">Hours logged in each hour of the day · ${winTxt}</div>
+        <div class="chart" id="chHour"></div>
+      </div>
+      <div class="card">
+        <h3>Most productive days of the week</h3>
+        <div class="sub">Average hours per day · ${winTxt}</div>
+        <div class="chart" id="chDow"></div>
+      </div>
+      <div class="card wide">
+        <h3>Weekly rhythm heatmap</h3>
+        <div class="sub">Day of week × hour of day — darker means more hours logged · ${winTxt}</div>
+        <div class="chart" id="chHeat"></div>
+      </div>
+      <div class="card ${period==='month'||period==='year'?'':'wide'}">
+        <h3>Where the time went</h3>
+        <div class="sub">By category · ${period==='day'?'this day':'this '+period}</div>
+        <div class="catbars" id="cats"></div>
+      </div>
+      ${period==='month'||period==='year' ? `<div class="card">
+        <h3>Calendar</h3><div class="sub">Hours per day · darker is more</div>
+        <div class="chart" id="chCal"></div></div>` : ''}
+      <div class="card wide">
+        <h3>Weekly totals</h3>
+        <div class="sub" id="wkSub"></div>
+        <div class="chart" id="chWeeks"></div>
+      </div>
+      <div class="card wide">
+        <h3>Personal records</h3><div class="sub">All time</div>
+        <div class="records" id="records"></div>
+      </div>
+    </div>`;
+
+  drawTrend(P);
+  drawHour(W);
+  drawDow(W);
+  drawHeat(W);
+  drawCats(P);
+  if(period==='month'||period==='year') drawCalendar(P);
+  drawWeeks(s,e);
+  drawRecords();
+  drawInsights(P,W,PP,{tgtToDate,tgtFull,winTxt});
+}
+
+function firstLast(day){
+  const sl = state.days[day.key]||{}; const ks=Object.keys(sl).map(Number).filter(s=>filter.has(sl[s])).sort((a,b)=>a-b);
+  if(!ks.length) return '–';
+  return `${slotLabel(ks[0])}–${slotLabel(ks[ks.length-1]+1)}`;
+}
+
+/* ---------- series helpers ---------- */
+const activeCats = () => state.cats.filter(c=>filter.has(c.id));
+function legend(el){
+  const cs=activeCats(); if(cs.length<2){ el.innerHTML=''; return; }
+  el.innerHTML = cs.map(c=>`<span><i style="background:var(--c${c.slot})"></i>${esc(c.name)}</span>`).join('');
+}
+
+function drawTrend(P){
+  let labels=[], stacks=[], tips=[], goal=null, title, sub;
+  if(period==='day'){
+    title='Hour by hour'; sub='Hours logged in each hour of the day';
+    const [h0,h1]=hourSpan([P.hour]);
+    for(let h=h0;h<h1;h++){ labels.push(hourLabel(h,true)); stacks.push(P.hour[h]); tips.push(`${hourLabel(h)} – ${hourLabel(h+1)}`); }
+  } else if(period==='week' || period==='month'){
+    title = period==='week'?'Day by day':'Daily hours this month'; sub='Hours logged per day · dashed line = daily target ('+fmtH(state.goal/5)+', weekdays)';
+    P.days.forEach(d=>{ labels.push(period==='week'?`${DOW[d.dow]} ${d.date.getDate()}`:String(d.date.getDate())); stacks.push(d.perCat); tips.push(fmtDate(d.date,{weekday:'long',month:'short',day:'numeric'})); });
+    goal = state.goal/5;
+  } else {
+    title='Month by month'; sub='Hours logged per month · dashed line = monthly target';
+    const months=[...Array(12)].map(()=>({}));
+    P.days.forEach(d=>{ const m=months[d.date.getMonth()]; for(const c in d.perCat) m[c]=(m[c]||0)+d.perCat[c]; });
+    months.forEach((m,i)=>{ labels.push(MON[i]); stacks.push(m); tips.push(`${MON[i]} ${P.start.getFullYear()}`); });
+    goal = state.goal*52/12;
+  }
+  $('#trendTitle').textContent=title; $('#trendSub').textContent=sub;
+  barChart($('#chTrend'), {labels, stacks, tips, goal, height:240});
+  legend($('#lgTrend'));
+}
+
+function hourSpan(hourArrs){
+  let lo=state.startHour, hi=state.endHour;
+  hourArrs.forEach(arr=>arr.forEach((o,h)=>{ if(sum(o)>0){ lo=Math.min(lo,h); hi=Math.max(hi,h+1);} }));
+  return [lo,hi];
+}
+
+function drawHour(W){
+  const [h0,h1]=hourSpan([W.hour]);
+  const labels=[], stacks=[], tips=[], extra=[];
+  for(let h=h0;h<h1;h++){
+    labels.push(hourLabel(h,true)); stacks.push(W.hour[h]); tips.push(`${hourLabel(h)} – ${hourLabel(h+1)}`);
+    extra.push(`Worked during this hour on ${W.hourDays[h]} of ${W.elapsed} days`);
+  }
+  barChart($('#chHour'), {labels, stacks, tips, extra, height:200});
+}
+
+function drawDow(W){
+  const labels=DOW.slice(), stacks=[], tips=[], extra=[];
+  for(let i=0;i<7;i++){
+    const n=W.dowCount[i]||0; const o={};
+    for(const c in W.dow[i]) o[c]= n? W.dow[i][c]/n : 0;
+    stacks.push(o); tips.push(DOWL[i]+' (average)'); extra.push(`${n} ${DOWL[i]}${n===1?'':'s'} counted · total ${fmtH(W.dowTotal[i])}`);
+  }
+  barChart($('#chDow'), {labels, stacks, tips, extra, height:200, goal: state.goal/5});
+}
+
+/* ---------- generic stacked bar chart (SVG) ---------- */
+function niceStep(max){
+  const raw=max/4; const p=Math.pow(10,Math.floor(Math.log10(raw))); const n=raw/p;
+  return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p;
+}
+function barChart(el, o){
+  const W = Math.max(280, el.clientWidth), H = o.height||220;
+  const m = {l:38, r:6, t:12, b:24};
+  const iw=W-m.l-m.r, ih=H-m.t-m.b;
+  const cats = activeCats();
+  const totals = o.stacks.map(st=>cats.reduce((a,c)=>a+(st[c.id]||0),0));
+  let max = Math.max(0.5, ...totals, o.goal? o.goal*1.08 : 0);
+  const step = niceStep(max); max = Math.ceil(max/step)*step;
+  const y = v => m.t + ih - v/max*ih;
+  const n = o.labels.length, band = iw/n, bw = Math.min(42, Math.max(3, band*0.68));
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+  for(let v=0; v<=max+1e-9; v+=step){
+    svg += `<line class="${v===0?'base':'gl'}" x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}"/>`;
+    svg += `<text x="${m.l-6}" y="${y(v)+3.5}" text-anchor="end" class="num">${+v.toFixed(2)}h</text>`;
+  }
+  const every = Math.ceil(n / Math.max(1, Math.floor(iw/46)));
+  o.labels.forEach((lab,i)=>{
+    const cx = m.l + band*i + band/2;
+    if(i%every===0) svg += `<text x="${cx}" y="${H-6}" text-anchor="middle">${esc(lab)}</text>`;
+    let acc=0; const segs = cats.filter(c=>(o.stacks[i][c.id]||0)>0);
+    segs.forEach((c,j)=>{
+      const v=o.stacks[i][c.id]; const y0=y(acc), y1=y(acc+v); acc+=v;
+      const top = j===segs.length-1;
+      const gap = j>0 ? 2 : 0;
+      const h = Math.max(0.5, y0-y1-gap);
+      svg += top ? `<path d="${roundTop(cx-bw/2, y1, bw, h, Math.min(4,bw/2,h))}" fill="var(--c${c.slot})"/>`
+                 : `<rect x="${cx-bw/2}" y="${y1}" width="${bw}" height="${h}" fill="var(--c${c.slot})"/>`;
+    });
+  });
+  if(o.goal){ svg += `<line class="goal" x1="${m.l}" x2="${W-m.r}" y1="${y(o.goal)}" y2="${y(o.goal)}"/>`; }
+  o.labels.forEach((lab,i)=>{
+    svg += `<rect class="hit" data-i="${i}" x="${m.l+band*i}" y="${m.t}" width="${band}" height="${ih}"/>`;
+  });
+  svg += '</svg>';
+  el.innerHTML = svg;
+  el.querySelectorAll('.hit').forEach(r=>{
+    const i=+r.dataset.i;
+    bindTip(r, ()=>{
+      const st=o.stacks[i]; const rows=cats.filter(c=>st[c.id]>0).map(c=>`<div class="l"><span><i style="background:var(--c${c.slot})"></i>${esc(c.name)}</span><b class="num">${fmtH(st[c.id])}</b></div>`).join('');
+      return `<div class="t">${esc(o.tips[i])}</div>${cats.length>1?rows:''}<div class="l"><span>Total</span><b class="num">${fmtH(totals[i])}</b></div>${o.extra?`<div class="muted" style="margin-top:4px">${esc(o.extra[i])}</div>`:''}`;
+    });
+  });
+  el._redraw = ()=>barChart(el,o);
+}
+function roundTop(x,y,w,h,r){
+  return `M${x},${y+h} L${x},${y+r} Q${x},${y} ${x+r},${y} L${x+w-r},${y} Q${x+w},${y} ${x+w},${y+r} L${x+w},${y+h} Z`;
+}
+
+/* ---------- heatmap: weekday x hour ---------- */
+function seqColor(v,max){
+  if(v<=0) return 'var(--seq0)';
+  const f=v/max; const idx = f<.2?1:f<.4?2:f<.6?3:f<.8?4:5;
+  return `var(--seq${idx})`;
+}
+function drawHeat(W){
+  const el=$('#chHeat'); const [h0,h1]=hourSpan([W.hour]);
+  const cols=h1-h0; const Wd=Math.max(300,el.clientWidth); const lw=40;
+  const cw=(Wd-lw)/cols; const ch=Math.min(30, Math.max(18,cw*0.75)); const H=ch*7+22;
+  // normalise by number of occurrences of that weekday -> average hours in that hour
+  const avg=(d,h)=> W.dowCount[d]? W.heat[d][h]/W.dowCount[d] : 0;
+  let max=0; for(let d=0;d<7;d++) for(let h=h0;h<h1;h++) max=Math.max(max,avg(d,h));
+  let svg=`<svg width="${Wd}" height="${H}">`;
+  for(let d=0;d<7;d++){
+    svg+=`<text x="0" y="${d*ch+ch/2+4}">${DOW[d]}</text>`;
+    for(let h=h0;h<h1;h++){
+      const v=avg(d,h);
+      svg+=`<rect class="hm" data-d="${d}" data-h="${h}" x="${lw+(h-h0)*cw+1}" y="${d*ch+1}" width="${cw-2}" height="${ch-2}" rx="3" fill="${seqColor(v,max||1)}"/>`;
+    }
+  }
+  const every=Math.ceil(cols/Math.max(1,Math.floor((Wd-lw)/40)));
+  for(let h=h0;h<h1;h++) if((h-h0)%every===0) svg+=`<text x="${lw+(h-h0)*cw+cw/2}" y="${H-4}" text-anchor="middle">${hourLabel(h,true)}</text>`;
+  svg+='</svg>';
+  el.innerHTML=svg;
+  el.querySelectorAll('.hm').forEach(r=>{
+    const d=+r.dataset.d,h=+r.dataset.h;
+    bindTip(r,()=>`<div class="t">${DOWL[d]}s, ${hourLabel(h)}–${hourLabel(h+1)}</div><div class="l"><span>Avg per ${DOW[d]}</span><b class="num">${fmtH(avg(d,h))}</b></div><div class="l"><span>Total</span><b class="num">${fmtH(W.heat[d][h])}</b></div>`);
+  });
+  el._redraw=()=>drawHeat(W);
+}
+
+/* ---------- category breakdown ---------- */
+function drawCats(P){
+  const el=$('#cats'); const cs=activeCats(); const tot=P.total||1;
+  const max=Math.max(...cs.map(c=>P.perCat[c.id]||0), .001);
+  el.innerHTML = cs.sort((a,b)=>(P.perCat[b.id]||0)-(P.perCat[a.id]||0)).map(c=>{
+    const v=P.perCat[c.id]||0;
+    return `<div class="r"><div class="nm"><span class="sw" style="background:var(--c${c.slot})"></span>${esc(c.name)}</div>
+      <div class="bar"><i style="width:${v/max*100}%;background:var(--c${c.slot})"></i></div>
+      <div class="num" style="text-align:right">${fmtH(v)} <span class="muted">${Math.round(v/tot*100)}%</span></div></div>`;
+  }).join('') || '<div class="muted">No data.</div>';
+}
+
+/* ---------- calendar heatmap (month/year) ---------- */
+function drawCalendar(P){
+  const el=$('#chCal'); const Wd=Math.max(260,el.clientWidth);
+  const first=weekStart(P.start); const weeks=Math.ceil(((P.end-first)/864e5+1)/7);
+  const lw=30, gap=2; const cs=Math.min(period==='month'?34:16, (Wd-lw)/weeks - gap); const H=7*(cs+gap)+20;
+  const max=Math.max(...P.days.map(d=>d.total), .25);
+  let svg=`<svg width="${Wd}" height="${H}">`;
+  [1,3,5].forEach(d=>svg+=`<text x="0" y="${18+d*(cs+gap)+cs/2+4}">${DOW[d]}</text>`);
+  let lastM=-1;
+  P.days.forEach(d=>{
+    const wi=Math.floor((d.date-first)/864e5/7 + 1e-6);
+    const x=lw+wi*(cs+gap), yy=18+d.dow*(cs+gap);
+    if(period==='year' && d.date.getMonth()!==lastM && d.date.getDate()<=7){ lastM=d.date.getMonth(); svg+=`<text x="${x}" y="11">${MON[lastM]}</text>`; }
+    svg+=`<rect class="hm" data-k="${d.key}" x="${x}" y="${yy}" width="${cs}" height="${cs}" rx="${Math.min(4,cs/4)}" fill="${seqColor(d.total,max)}" ${d.past?'':'opacity=".45"'}/>`;
+    if(period==='month') svg+=`<text x="${x+4}" y="${yy+12}" style="font-size:10px;pointer-events:none;${d.total/max>=.6?'fill:#2b2430':''}">${d.date.getDate()}</text>`;
+  });
+  svg+='</svg>'; el.innerHTML=svg;
+  const byKey=Object.fromEntries(P.days.map(d=>[d.key,d]));
+  el.querySelectorAll('.hm').forEach(r=>bindTip(r,()=>{const d=byKey[r.dataset.k];return `<div class="t">${fmtDate(d.date,{weekday:'short',month:'short',day:'numeric'})}</div><div class="l"><span>Logged</span><b class="num">${fmtH(d.total)}</b></div>`;}));
+  el._redraw=()=>drawCalendar(P);
+}
+
+/* ---------- weekly totals ---------- */
+function drawWeeks(s,e){
+  let ws, count;
+  if(period==='year'){ ws=weekStart(s); count=Math.ceil(((e-ws)/864e5+1)/7); }
+  else { const endW=weekStart(e); ws=addDays(endW,-7*11); count=12; }
+  const labels=[], stacks=[], tips=[], extra=[]; const totals=[];
+  for(let i=0;i<count;i++){
+    const a=addDays(ws,7*i), b=addDays(a,6); const R=collect(a,b,filter);
+    labels.push(period==='year'? (a.getDate()<=7?MON[a.getMonth()]:'') : fmtDate(a));
+    stacks.push(R.perCat); tips.push(`Week of ${fmtDate(a,{month:'short',day:'numeric',year:'numeric'})}`);
+    extra.push(R.total>=state.goal?`Goal met (${state.goal}h)`:`${fmtH(Math.max(0,state.goal-R.total))} short of ${state.goal}h goal`);
+    totals.push({a,t:R.total});
+  }
+  const past = totals.filter(x=>x.a<=today());
+  const best = past.reduce((m,x)=>x.t>(m?.t??-1)?x:m,null);
+  const avg = past.length? past.reduce((a,x)=>a+x.t,0)/past.length : 0;
+  const met = past.filter(x=>x.t>=state.goal).length;
+  $('#wkSub').innerHTML = `${period==='year'?'Every week of the year':'Last 12 weeks'} · dashed line = ${state.goal}h goal · avg ${fmtH(avg)} · goal met ${met}/${past.length}${best&&best.t?` · best: week of ${fmtDate(best.a)} (${fmtH(best.t)})`:''}`;
+  barChart($('#chWeeks'), {labels, stacks, tips, extra, goal:state.goal, height:220});
+}
+
+/* ---------- records ---------- */
+function drawRecords(){
+  let bestDay=null, weeks={}, months={};
+  for(const k in state.days){
+    const h=dayHours(k,filter); const d=parseKey(k);
+    if(!bestDay||h>bestDay.h) bestDay={d,h};
+    const wk=keyOf(weekStart(d)); weeks[wk]=(weeks[wk]||0)+h;
+    const mk=`${d.getFullYear()}-${d.getMonth()}`; months[mk]=(months[mk]||0)+h;
+  }
+  const bw=Object.entries(weeks).sort((a,b)=>b[1]-a[1])[0];
+  const bm=Object.entries(months).sort((a,b)=>b[1]-a[1])[0];
+  // weekday streak (weekends neither break nor extend)
+  let streak=0, d=today(); if(!dayHours(keyOf(d),filter)) d=addDays(d,-1);
+  for(let i=0;i<3650;i++){ const dw=d.getDay(); if(dw!==0&&dw!==6){ if(dayHours(keyOf(d),filter)>0) streak++; else break; } d=addDays(d,-1); }
+  const totalAll=Object.keys(state.days).reduce((a,k)=>a+dayHours(k,filter),0);
+  const rec=[
+    {k:'Best day', v:bestDay?fmtH(bestDay.h):'–', s:bestDay?fmtDate(bestDay.d,{weekday:'short',month:'short',day:'numeric',year:'numeric'}):''},
+    {k:'Best week', v:bw?fmtH(bw[1]):'–', s:bw?'Week of '+fmtDate(parseKey(bw[0]),{month:'short',day:'numeric',year:'numeric'}):''},
+    {k:'Best month', v:bm?fmtH(bm[1]):'–', s:bm?(()=>{const[y,m]=bm[0].split('-');return `${MON[m]} ${y}`;})():''},
+    {k:'Weekday streak', v:`${streak} day${streak===1?'':'s'}`, s:'consecutive weekdays with work'},
+    {k:'All-time total', v:fmtH(totalAll), s:`${Object.keys(state.days).length} days logged`},
+  ];
+  $('#records').innerHTML=rec.map(r=>`<div><div class="k">${r.k}</div><div class="v num">${r.v}</div><div class="s">${r.s}</div></div>`).join('');
+}
+
+/* ---------- insights ---------- */
+function drawInsights(P,W,PP,ctx){
+  const good=[], improve=[];
+  const add=(arr,type,html)=>arr.push({type,html});
+  if(W.total===0){
+    $('#insights').innerHTML=`<div class="muted">No time logged in ${ctx.winTxt} yet — nothing to analyse.</div>`; return;
+  }
+  const hourTot=W.hour.map(sum);
+  // 1. peak 2-hour window
+  let bestH=0,bestV=-1; for(let h=0;h<23;h++){ const v=hourTot[h]+hourTot[h+1]; if(v>bestV){bestV=v;bestH=h;} }
+  add(good,'good',`<b>Peak window: ${hourLabel(bestH)}–${hourLabel(bestH+2)}.</b> ${Math.round(bestV/W.total*100)}% of your hours happen here — protect it for your most important work.`);
+
+  // 2. days of week
+  const dAvg=W.dowTotal.map((t,i)=>W.dowCount[i]?t/W.dowCount[i]:null);
+  const ranked=dAvg.map((v,i)=>({v,i})).filter(x=>x.v!==null).sort((a,b)=>b.v-a.v);
+  if(ranked.length>=3 && ranked[0].v>0){
+    add(good,'good',`<b>Strongest day: ${DOWL[ranked[0].i]}</b> (avg ${fmtH(ranked[0].v)}).`);
+    const wk=ranked.filter(x=>x.i!==0&&x.i!==6);
+    const worst=wk[wk.length-1];
+    if(worst && worst.v < ranked[0].v*0.65) add(improve,'improve',`<b>${DOWL[worst.i]}s lag</b> at ${fmtH(worst.v)} on average — ${Math.round((1-worst.v/ranked[0].v)*100)}% below ${DOWL[ranked[0].i]}. Look at what eats into that day (meetings, errands, energy).`);
+  }
+
+  // 3. session length / fragmentation
+  const avgS=W.sessions?W.sessionHrs/W.sessions:0;
+  if(avgS && avgS<0.75) add(improve,'improve',`<b>Work is fragmented:</b> sessions average just ${fmtH(avgS)}. Try batching interruptions and blocking 60–90 minute chunks.`);
+  else if(avgS>=1.25) add(good,'good',`<b>Solid focus blocks:</b> sessions average ${fmtH(avgS)} (longest ${fmtH(W.longest)}).`);
+  else if(avgS) add(good,'info',`Sessions average <b>${fmtH(avgS)}</b>. Stretching a few to 90 minutes could deepen focus.`);
+  if(W.longest>=4) add(improve,'improve',`<b>Very long stretch</b> of ${fmtH(W.longest)} without a break${W.longestDay?' on '+fmtDate(W.longestDay,{weekday:'short',month:'short',day:'numeric'}):''}. Short breaks every 90 minutes usually help sustain output.`);
+
+  // 4. consistency across weekdays
+  const wdDays=W.days.filter(d=>d.past && d.dow!==0 && d.dow!==6);
+  if(wdDays.length>=5){
+    const vals=wdDays.map(d=>d.total), mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+    const sd=Math.sqrt(vals.reduce((a,v)=>a+(v-mean)**2,0)/vals.length); const cv=mean?sd/mean:0;
+    if(cv>0.45) add(improve,'improve',`<b>Inconsistent days:</b> weekday hours swing by ±${fmtH(sd)} around an average of ${fmtH(mean)}. A fixed start time can steady this.`);
+    else if(cv<0.25 && mean>0) add(good,'good',`<b>Consistent routine:</b> weekdays stay close to ${fmtH(mean)} (±${fmtH(sd)}).`);
+    const zero=wdDays.filter(d=>d.total===0).length;
+    if(zero && period!=='day') add(improve,'improve',`<b>${zero} weekday${zero>1?'s':''} with nothing logged.</b> If those were working days, fill them in; otherwise that's ${fmtH(zero*mean)} of potential time.`);
+  }
+
+  // 5. goal pace (not meaningful for a single day)
+  if(period!=='day' && ctx.tgtToDate>0){
+    const r=P.total/ctx.tgtToDate;
+    if(r>=1) add(good,'good',`<b>On pace for your goal:</b> ${fmtH(P.total)} vs ${fmtH(ctx.tgtToDate)} expected so far (${Math.round(r*100)}%).`);
+    else add(improve,'improve',`<b>Behind goal pace:</b> ${fmtH(P.total)} of ${fmtH(ctx.tgtToDate)} expected so far — ${fmtH(ctx.tgtToDate-P.total)} to catch up${P.elapsed<P.days.length?' before the period ends':''}.`);
+  }
+
+  // 6. trend
+  if(PP && PP.total>0){
+    const ch=(P.total-PP.total)/PP.total;
+    if(ch>=0.1) add(good,'good',`<b>Up ${Math.round(ch*100)}%</b> on the previous ${period} (like-for-like).`);
+    else if(ch<=-0.1) add(improve,'improve',`<b>Down ${Math.round(-ch*100)}%</b> on the previous ${period} (${fmtH(PP.total)} → ${fmtH(P.total)}, like-for-like).`);
+  }
+
+  // 7. outside-hours work
+  const outShare=W.outside/W.total;
+  if(outShare>0.12) add(improve,'improve',`<b>${Math.round(outShare*100)}% of hours are late night or early morning</b> (before 6 AM / after 9 PM). Pulling these into your peak window may make them more productive.`);
+
+  // 8. mid-day dip
+  const active=hourTot.map((v,h)=>({v,h})).filter(x=>x.v>0);
+  if(active.length>=5){
+    const lo=active[0].h, hi=active[active.length-1].h; const mean=W.total/(hi-lo+1);
+    // a real dip has busier hours on BOTH sides, not just the tail end of the day
+    const peak=(a,b)=>Math.max(...hourTot.slice(a,b+1));
+    let dip=null; for(let h=lo+2;h<=hi-2;h++){ if(hourTot[h]<mean*0.55 && peak(lo,h-1)>mean*1.1 && peak(h+1,hi)>mean*1.1 && (dip===null||hourTot[h]<hourTot[dip])) dip=h; }
+    if(dip!==null) add(improve,'info',`<b>Dip around ${hourLabel(dip)}:</b> ${Math.round((1-hourTot[dip]/mean)*100)}% below your average working hour. If it's not a planned break, consider using it for lighter tasks.`);
+  }
+
+  // 9. category mix
+  const pc=Object.entries(W.perCat).sort((a,b)=>b[1]-a[1]);
+  if(pc.length>1){
+    const meet=pc.filter(([id])=>/meet|admin|email|call/i.test(catById(id)?.name||'')).reduce((a,[,v])=>a+v,0);
+    if(meet/W.total>0.4) add(improve,'improve',`<b>${Math.round(meet/W.total*100)}% of time is meetings/admin.</b> Guard some blocks for focused work.`);
+    const deep=pc.filter(([id])=>/deep|focus/i.test(catById(id)?.name||'')).reduce((a,[,v])=>a+v,0);
+    if(deep/W.total>=0.5) add(good,'good',`<b>${Math.round(deep/W.total*100)}% deep work</b> — a strong share.`);
+  }
+
+  const render=(arr,empty)=>arr.length?arr.map(x=>`<div class="ins"><div class="ic ${x.type}" aria-label="${x.type}">${x.type==='good'?'✓':x.type==='improve'?'!':'i'}</div><div>${x.html}</div></div>`).join(''):`<div class="muted">${empty}</div>`;
+  $('#insights').innerHTML=`<div><h4>✓ What's working</h4>${render(good,'Not enough data yet.')}</div><div><h4>! Areas to improve</h4>${render(improve,'Nothing stands out — nice work.')}</div>`;
+}
+
+/* ---------- tooltip ---------- */
+const tip=$('#tip');
+function bindTip(node, fn){
+  node.addEventListener('mouseenter',()=>{tip.innerHTML=fn();tip.style.opacity=1;});
+  node.addEventListener('mousemove',e=>{
+    const r=tip.getBoundingClientRect(); let x=e.clientX+14, y=e.clientY+14;
+    if(x+r.width>innerWidth-8) x=e.clientX-r.width-14; if(y+r.height>innerHeight-8) y=e.clientY-r.height-14;
+    tip.style.left=x+'px'; tip.style.top=y+'px';
+  });
+  node.addEventListener('mouseleave',()=>tip.style.opacity=0);
+}
+let rT; addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{ if(tab==='dash') renderDash(); },150);});
+
+/* =========================================================
+   SETTINGS & DATA
+   ========================================================= */
+$('#btnSettings').onclick=openSettings;
+function openSettings(){
+  const root=$('#modalRoot');
+  const hours=[...Array(25)].map((_,h)=>h);
+  root.innerHTML=`<div class="modal-bg" id="mbg"><div class="modal">
+    <h2>Settings &amp; data</h2>
+    <section><h5>Weekly goal</h5>
+      <div class="stepper"><button data-g="-1">−</button><span id="gVal">${state.goal}h</span><button data-g="1">+</button></div>
+      <span class="muted" style="margin-left:8px">Daily target = goal ÷ 5 weekdays</span></section>
+    <section><h5>Grid</h5>
+      <div class="row" style="margin-bottom:8px"><span style="width:90px">Chunk size</span>
+        <div class="seg" id="resSeg">${[15,30,60].map(r=>`<button data-r="${r}" class="${state.res===r?'on':''}">${r} min</button>`).join('')}</div></div>
+      <div class="row"><span style="width:90px">Show hours</span>
+        <select id="sh">${hours.slice(0,24).map(h=>`<option value="${h}" ${h===state.startHour?'selected':''}>${hourLabel(h)}</option>`).join('')}</select>
+        to <select id="eh">${hours.slice(1).map(h=>`<option value="${h}" ${h===state.endHour?'selected':''}>${h===24?'Midnight':hourLabel(h)}</option>`).join('')}</select></div></section>
+    <section><h5>Categories</h5><div id="catList"></div>
+      <button class="btn" id="addCat" ${state.cats.length>=8?'disabled':''}>+ Add category</button></section>
+    <section><h5>Backup</h5>
+      <div class="hint" style="margin-bottom:8px">Your data lives in this browser only. Export a backup now and then.</div>
+      <div class="row"><button class="btn" id="exp">Export backup</button>
+      <button class="btn" id="imp">Import backup</button><input type="file" id="impFile" accept=".json,application/json" hidden>
+      <button class="btn" id="demo">Load demo data</button>
+      <button class="btn danger" id="wipe">Delete all data</button></div></section>
+    <div style="text-align:right;margin-top:12px"><button class="btn primary" id="closeM">Done</button></div>
+  </div></div>`;
+  const close=()=>{root.innerHTML=''; tab==='log'?renderLog(false):renderDash();};
+  $('#closeM').onclick=close;
+  $('#mbg').onclick=e=>{ if(e.target.id==='mbg') close(); };
+  root.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ state.goal=Math.max(1,Math.min(100,state.goal+ +b.dataset.g)); $('#gVal').textContent=state.goal+'h'; save(); });
+  root.querySelectorAll('#resSeg button').forEach(b=>b.onclick=()=>{ state.res=+b.dataset.r; save(); root.querySelectorAll('#resSeg button').forEach(x=>x.classList.toggle('on',x===b)); });
+  $('#sh').onchange=e=>{ state.startHour=+e.target.value; if(state.endHour<=state.startHour) state.endHour=Math.min(24,state.startHour+1); save(); };
+  $('#eh').onchange=e=>{ state.endHour=+e.target.value; if(state.endHour<=state.startHour) state.startHour=state.endHour-1; save(); };
+  const drawCats=()=>{
+    $('#catList').innerHTML=state.cats.map(c=>`<div class="catrow"><span class="sw" style="background:var(--c${c.slot})"></span>
+      <input value="${esc(c.name)}" data-id="${c.id}" maxlength="24"><button class="btn icon" data-del="${c.id}" title="Delete" ${state.cats.length<=1?'disabled':''}>✕</button></div>`).join('');
+    $('#catList').querySelectorAll('input').forEach(i=>i.oninput=()=>{ catById(i.dataset.id).name=i.value||'Untitled'; save(); });
+    $('#catList').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+      const id=b.dataset.del; const c=catById(id); const to=state.cats.find(x=>x.id!==id);
+      if(!await ask(`Delete "${c.name}"? Time logged under it will move to "${to.name}".`, 'Delete', true)) return;
+      for(const k in state.days) for(const s in state.days[k]) if(state.days[k][s]===id){ state.days[k][s]=to.id; touchDay(k); }
+      state.cats=state.cats.filter(x=>x.id!==id); filter.delete(id); if(state.active===id) state.active=to.id;
+      save(); drawCats(); $('#addCat').disabled=state.cats.length>=8;
+    });
+  };
+  drawCats();
+  $('#addCat').onclick=()=>{
+    const used=new Set(state.cats.map(c=>c.slot)); const slot=[1,2,3,4,5,6,7,8].find(s=>!used.has(s)); if(!slot) return;
+    const id='c'+Date.now().toString(36); state.cats.push({id,name:'New category',slot}); filter.add(id); save(); drawCats(); $('#addCat').disabled=state.cats.length>=8;
+  };
+  $('#exp').onclick=async()=>{
+    const json=JSON.stringify(state,null,1), filename=`work-tracker-backup-${keyOf(today())}.json`;
+    if(DL){ try{ await DL.save({filename, data:json}); toast('Backup saved.'); }catch(e){ toast('Backup not saved.'); } return; }
+    const blob=new Blob([json],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+  $('#imp').onclick=()=>$('#impFile').click();
+  $('#impFile').onchange=async e=>{
+    const f=e.target.files[0]; if(!f) return;
+    let s; try{ s=JSON.parse(await f.text()); if(s.v!==1||!s.days||!Array.isArray(s.cats)) throw 0; }
+    catch(err){ toast('That file is not a valid Work Tracker backup.'); return; }
+    if(!await ask('Replace all current data with this backup?', 'Replace')) return;
+    touchAll();
+    const days={}; for(const k in s.days) if(/^\d{4}-\d\d-\d\d$/.test(k)){ const d=cleanDay(s.days[k]); if(Object.keys(d).length) days[k]=d; }
+    state.days=days; applySettings(s); filter=new Set(state.cats.map(c=>c.id));
+    touchAll(); save(); close(); toast('Backup imported.');
+  };
+  $('#demo').onclick=async()=>{ if(Object.keys(state.days).length && !await ask('Replace your current data with demo data? Export a backup first if you want to keep it.', 'Load demo', true)) return; loadDemo(); close(); };
+  $('#wipe').onclick=async()=>{ if(!await ask('Delete ALL logged time? This cannot be undone.', 'Delete everything', true)) return; touchAll(); state.days={}; save(); close(); };
+}
+
+/* ---------- demo data ---------- */
+function loadDemo(){
+  let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647; return (seed-1)/2147483646;};
+  const pick=w=>{ let r=rnd()*w.reduce((a,b)=>a+b[1],0); for(const [v,p] of w){ if((r-=p)<=0) return v; } return w[0][0]; };
+  touchAll(); state.days={}; const ids=state.cats.map(c=>c.id);
+  const t=today();
+  for(let i=180;i>=0;i--){
+    const d=addDays(t,-i), dw=d.getDay(); const key=keyOf(d); const day={};
+    if(dw===6 && rnd()>0.3) continue; if(dw===0 && rnd()>0.15) continue;
+    if(dw!==0 && dw!==6 && rnd()<0.05) continue; // a day off now and then
+    let s = (dw===0||dw===6) ? 40+Math.floor(rnd()*8) : 32+Math.floor(rnd()*6)+(dw===1?2:0);
+    let target = (dw===0||dw===6) ? 8+Math.floor(rnd()*8) : (dw===5? 20:26)+Math.floor(rnd()*10)-(dw===3?6:0);
+    let logged=0; let lunch=false;
+    while(logged<target && s<92){
+      if(!lunch && s>=48){ s+=2+Math.floor(rnd()*3); lunch=true; continue; }
+      const isMorning=s<48;
+      const cat = pick([[ids[0], isMorning?6:3],[ids[1]||ids[0], isMorning?2:4],[ids[2]||ids[0],2],[ids[3]||ids[0],1]]);
+      let len = cat===ids[0] ? 4+Math.floor(rnd()*6) : 2+Math.floor(rnd()*3);
+      if(dw===3 && rnd()<0.5) len=Math.max(1,len-2);
+      for(let k=0;k<len && logged<target && s<96;k++){ day[s++]=cat; logged++; }
+      s += rnd()<0.6 ? 1 : 2+Math.floor(rnd()*2);
+    }
+    if(rnd()<0.12){ let ls=84+Math.floor(rnd()*4); for(let k=0;k<4+Math.floor(rnd()*4)&&ls<96;k++) day[ls++]=ids[0]; }
+    if(d.getTime()===t.getTime()){ const now=new Date(); const cut=now.getHours()*4+Math.floor(now.getMinutes()/15); for(const sl in day) if(+sl>=cut) delete day[sl]; }
+    if(Object.keys(day).length) state.days[key]=day;
+  }
+  touchAll(); save();
+}
+
+/* ---------- init ---------- */
+if(matchMedia('(pointer: coarse)').matches){
+  document.querySelector('#view-log .hint').textContent = 'Pick a category, then tap a slot or drag across slots to log time. Tap a filled slot of the same category to remove it. To scroll, drag the time column on the left.';
+}
+if(!route()) renderLog(true);
+setSync('local');
+connect();
+</script>
+</body>
+</html>
